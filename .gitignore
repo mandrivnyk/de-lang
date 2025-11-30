@@ -1,0 +1,30 @@
+# Dependencies
+/vendor/
+/node_modules/
+backend/vendor/
+frontend/node_modules/
+frontend/.pnpm-store/
+
+# Environment (keep *.env.example)
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea/
+.vscode/
+
+# Frontend build/cache
+frontend/.next/
+frontend/dist/
+frontend/build/
+
+# Large model & media artifacts (regenerate locally)
+docker/whisper-models/
+docker/whisper-audios/
+*.bin
+*.wav
+*.mp3
+
+# Laravel
+backend/storage/*.key

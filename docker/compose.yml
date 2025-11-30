@@ -1,0 +1,102 @@
+services:
+  whisper:
+    image: ghcr.io/ggerganov/whisper.cpp:main
+    container_name: whisper
+    command: [ "tail", "-f", "/dev/null" ]   # просто не дає контейнеру завершитися
+    volumes:
+      - ./whisper-models:/models
+      - ./whisper-audios:/audios
+    tty: true
+  tts:
+    image: ghcr.io/coqui-ai/tts:latest
+    container_name: coqui-tts
+    ports:
+      - "5002:5002"
+    entrypoint: [ "tts-server" ]
+    command:
+      [
+        "--model_name", "tts_models/de/thorsten/tacotron2-DDC",
+        "--use_cuda", "0",
+        "--port", "5002"
+      ]
+
+  # --- НОВЕ: локальна LLM через Ollama ---
+  llm:
+    image: ollama/ollama:latest
+    ports: [ "11434:11434" ]              # для локальних тестів у браузері/Insomnia
+    volumes:
+      - ollama:/root/.ollama            # збереження моделей
+    # command: /bin/sh -lc "ollama serve & sleep 3 && ollama pull qwen2.5:7b && wait"
+    # за бажанням інша модель: mistral:7b-instruct, llama3.1:8b, phi4:14b, qwen2.5:7b-instruct тощо
+
+  # --- ОПЦІЯ: векторна БД для RAG ---
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports: [ "6333:6333" ]
+    volumes:
+      - qdrant:/qdrant/storage
+
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: delang
+      MYSQL_USER: dev
+      MYSQL_PASSWORD: dev
+      MYSQL_ROOT_PASSWORD: root        # для адмін-доступу
+    ports: ["3306:3306"]
+    # command: ["--default-authentication-plugin=mysql_native_password"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-proot"]
+      interval: 5s
+      retries: 20
+    volumes:
+      - mysqldata:/var/lib/mysql
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+
+  mailpit:
+    image: axllent/mailpit
+    ports: ["8025:8025"]
+
+  api: # PHP-FPM + Composer у контейнері
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    env_file: ../backend/.env
+    depends_on: [mysql, redis, llm, qdrant, tts, whisper]
+    working_dir: /var/www/html
+    volumes:
+      - ../backend:/var/www/html:cached
+      # ВАЖЛИВО: vendor зберігаємо у volume, щоб не торкатись FS
+      - vendor:/var/www/html/vendor
+
+  web: # Nginx
+    image: nginx:alpine
+    depends_on: [api]
+    ports: ["8000:80"]
+    volumes:
+      - ../backend:/var/www/html:cached
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+  next:
+    image: node:22-alpine
+    working_dir: /app
+    ports: ["3000:3000"]
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+    volumes:
+      - ../frontend:/app:cached
+      # node_modules у volume — швидко!
+      - node_modules:/app/node_modules
+    command: sh -c "corepack enable && pnpm install && pnpm dev --port 3000"
+
+volumes:
+  mysqldata: {}
+  vendor: {}
+  node_modules: {}
+  ollama: {}
+  qdrant: {}
+  whisper_models: {}
